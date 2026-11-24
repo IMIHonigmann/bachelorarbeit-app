@@ -1,4 +1,5 @@
-import { WebGLRenderer, type Mesh } from "three";
+import type { Mesh, WebGLRenderer } from "three";
+import type { WebGPURenderer } from "three/webgpu";
 import "./style.css";
 import { mulberry32 } from "./deterministic-random";
 import {
@@ -13,17 +14,10 @@ import {
   createParticleScene_CPU,
   moveParticles,
 } from "./scene-generators/compute/cpu-implementation";
-import {
-  createParticleScene_TSL,
-  moveParticles_TSL,
-} from "./scene-generators/compute/tsl-implementation";
-import { WebGPURenderer } from "three/webgpu";
-import { createPostScene_GL } from "./scene-generators/postprocessing/classic";
 import type {
   PostParams,
   PostProcessor,
 } from "./scene-generators/postprocessing/types";
-import { createPostScene_WGPU } from "./scene-generators/postprocessing/wgpu";
 
 const params = new URLSearchParams(window.location.search);
 const nParam = params.get("n") ?? 1000;
@@ -93,6 +87,21 @@ document.addEventListener("visibilitychange", () => {
 const moduleStart = performance.now();
 const { THREE, getRenderer } =
   arm == "A" ? await import("./arms/classic") : await import("./arms/wgpu");
+
+// Scene modules that only one arm may load (they import three, three/webgpu,
+// three/tsl or addons). Loaded here so moduleLoad covers everything the arm needs.
+const particlesTSL =
+  mode === "compute" && arm !== "A"
+    ? await import("./scene-generators/compute/tsl-implementation")
+    : null;
+const postGL =
+  mode === "postprocessing" && arm === "A"
+    ? await import("./scene-generators/postprocessing/classic")
+    : null;
+const postWGPU =
+  mode === "postprocessing" && arm !== "A"
+    ? await import("./scene-generators/postprocessing/wgpu")
+    : null;
 const moduleLoad = performance.now() - moduleStart;
 
 export type HybridThree = typeof THREE;
@@ -147,15 +156,18 @@ export const meshArray: Mesh[] = new Array();
 export const fingerPrintArray = new Float64Array(n * 6);
 export let offset = 0;
 
+// Only the postprocessing scene has glowing cubes (the last 1/8 of the instances).
+// In instanced mode emissiveCount is 0, so the scene is identical to before.
+const emissiveCount = mode === "postprocessing" ? Math.floor(n / 8) : 0;
 export const instancedCubes = new THREE.InstancedMesh(
   geometry,
-  emMat,
-  n - Math.floor(n / 8),
+  material,
+  n - emissiveCount,
 );
 export const instancedCubesEm = new THREE.InstancedMesh(
   geometry,
   emMat,
-  Math.floor(n / 8),
+  emissiveCount,
 );
 export const instanceRotations = new Float64Array(n * 3);
 export const instancePositions = new Float64Array(n * 3);
@@ -165,6 +177,7 @@ const floorY = -30;
 const bounciness = 0.9;
 
 let post: PostProcessor | null = null;
+let updateParticles: () => void = () => {};
 
 switch (mode) {
   case "noninstanced":
@@ -173,12 +186,25 @@ switch (mode) {
   case "instanced":
     createInstancedSceneContent(THREE);
     break;
-  case "compute":
-    arm === "A"
-      ? createParticleScene_CPU(THREE)
-      : createParticleScene_TSL(gravity, floorY, bounciness);
+  case "compute": {
+    if (particlesTSL) {
+      updateParticles = particlesTSL.createParticleScene_TSL({
+        renderer: renderer as WebGPURenderer,
+        scene,
+        n,
+        spread,
+        randomRange,
+        gravity,
+        floorY,
+        bounciness,
+      });
+    } else {
+      createParticleScene_CPU(THREE);
+      updateParticles = () => moveParticles(gravity, floorY, bounciness);
+    }
     break;
-  case "postprocessing":
+  }
+  case "postprocessing": {
     const postParams: PostParams = {
       threshold: 0.75,
       strength: 1,
@@ -190,18 +216,19 @@ switch (mode) {
       postParams,
     };
     createInstancedSceneContent(THREE);
-    post =
-      arm === "A"
-        ? createPostScene_GL({
-            ...common,
-            renderer: renderer as WebGLRenderer,
-          })
-        : createPostScene_WGPU({
-            ...common,
-            renderer: renderer as WebGPURenderer,
-          });
-
+    if (postGL) {
+      post = postGL.createPostScene_GL({
+        ...common,
+        renderer: renderer as WebGLRenderer,
+      });
+    } else if (postWGPU) {
+      post = postWGPU.createPostScene_WGPU({
+        ...common,
+        renderer: renderer as WebGPURenderer,
+      });
+    }
     break;
+  }
 }
 
 const sceneBuildTime = performance.now() - sceneBuildStart;
@@ -237,6 +264,9 @@ function summarize(values: Float64Array) {
 let firstFrame = 0;
 renderer.setAnimationLoop((time) => {
   const cpuStart = performance.now();
+  // Arm A: info.autoReset is off (see arms/classic.ts), so draw calls of all
+  // passes in this frame add up, like WebGPURenderer counts them.
+  if (!("isWebGPURenderer" in renderer)) renderer.info.reset();
   timer.update(time);
   const deltaSeconds = Math.max(0, timer.getDelta());
 
@@ -250,9 +280,7 @@ renderer.setAnimationLoop((time) => {
       rotateInstanced(rotationStep, THREE);
       break;
     case "compute":
-      arm === "A"
-        ? moveParticles(gravity, floorY, bounciness)
-        : moveParticles_TSL(renderer as WebGPURenderer);
+      updateParticles();
       break;
     case "postprocessing":
       rotateInstanced(rotationStep, THREE);
@@ -276,13 +304,12 @@ renderer.setAnimationLoop((time) => {
 
   frame++;
 
-  let screenshotDataURL;
-  if (frame === WARMUP + Math.floor(SAMPLES / 2)) {
-    // screenshot on certain frame
-    screenshotDataURL = renderer.domElement.toDataURL();
-  }
-
   if (frame === WARMUP + SAMPLES) {
+    // Taken right after the last measured render, still inside the same callback,
+    // so the drawing buffer is valid. Doing it mid-run would add the PNG encoding
+    // time to the next frameMs sample.
+    const screenshotDataURL = renderer.domElement.toDataURL();
+
     const drawCalls =
       "isWebGPURenderer" in renderer
         ? renderer.info.render.drawCalls
@@ -321,6 +348,7 @@ renderer.setAnimationLoop((time) => {
       drawCalls: drawCalls,
       fingerprint: hash,
       date: Date.now(),
+      screenshotDataURL,
       valid: isRunValid,
       warnings: [isRunValid ? "" : "The window turned hidden during the run."],
     };
@@ -334,4 +362,5 @@ window.addEventListener("resize", () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  post?.setSize(window.innerWidth, window.innerHeight);
 });

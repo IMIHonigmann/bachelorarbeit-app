@@ -1,14 +1,27 @@
 import * as THREE from "three/webgpu";
-import { n, scene, randomRange, spread } from "../../main";
 import { Fn, If, instancedArray, instanceIndex, uniform } from "three/tsl";
 
-let updateCompute: THREE.ComputeNode;
+type ParticleSceneParams = {
+  renderer: THREE.WebGPURenderer;
+  scene: THREE.Scene;
+  n: number;
+  spread: number;
+  randomRange: (max: number) => number;
+  gravity: number;
+  floorY: number;
+  bounciness: number;
+};
 
-export function createParticleScene_TSL(
-  param_gravity: number,
-  param_floorY: number,
-  param_bounciness: number,
-) {
+export function createParticleScene_TSL({
+  renderer,
+  scene,
+  n,
+  spread,
+  randomRange,
+  gravity: param_gravity,
+  floorY: param_floorY,
+  bounciness: param_bounciness,
+}: ParticleSceneParams) {
   const startPositions = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
     startPositions[i * 3 + 0] = randomRange(spread);
@@ -23,7 +36,7 @@ export function createParticleScene_TSL(
   const floorY = uniform(param_floorY);
   const bounciness = uniform(param_bounciness);
 
-  updateCompute = Fn(() => {
+  const updateCompute = Fn(() => {
     const position = positions.element(instanceIndex);
     const velocity = velocities.element(instanceIndex);
 
@@ -52,8 +65,6 @@ export function createParticleScene_TSL(
   const points = new THREE.Points(geometry, material);
   points.count = n;
   scene.add(points);
-}
 
-export function moveParticles_TSL(renderer: THREE.WebGPURenderer) {
-  renderer.compute(updateCompute);
+  return () => renderer.compute(updateCompute);
 }

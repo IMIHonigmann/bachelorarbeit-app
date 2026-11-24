@@ -8,6 +8,7 @@ export type PostParams = {
 
 export interface PostProcessor {
   render(): void;
+  setSize(width: number, height: number): void;
 }
 
 export type PostSceneFactory<R> = (params: {

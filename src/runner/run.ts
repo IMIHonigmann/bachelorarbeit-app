@@ -106,9 +106,21 @@ try {
           },
         );
 
-        const result = await page.evaluate(() => window.__benchResult);
+        const { screenshotDataURL, ...result } = await page.evaluate(
+          () => window.__benchResult,
+        );
+        const successDir = `results/raw/${currentGermanDate}/${currentGermanTime}/SUCCESSFUL`;
+        if (typeof screenshotDataURL === "string") {
+          const base64 = screenshotDataURL.slice(
+            screenshotDataURL.indexOf(",") + 1,
+          );
+          await Bun.write(
+            `${successDir}/${fileName.replace(/\.json$/, ".png")}`,
+            Buffer.from(base64, "base64"),
+          );
+        }
         await Bun.write(
-          `results/raw/${currentGermanDate}/${currentGermanTime}/SUCCESSFUL/${fileName}`,
+          `${successDir}/${fileName}`,
           JSON.stringify(result, null, 2),
         );
         succeeded++;

@@ -32,5 +32,8 @@ export const createPostScene_GL: PostSceneFactory<THREE.WebGLRenderer> = ({
   composer.addPass(outputPass);
   composer.addPass(fxaaPass);
 
-  return { render: () => composer.render() };
+  return {
+    render: () => composer.render(),
+    setSize: (width, height) => composer.setSize(width, height),
+  };
 };

@@ -3,12 +3,27 @@ import {
   n,
   spread,
   instancedCubes,
+  instancedCubesEm,
   instanceRotations,
   instancePositions,
   fingerPrintArray,
   scene,
   type HybridThree,
 } from "../main";
+
+function setInstanceMatrix(
+  i: number,
+  matrix: Parameters<typeof instancedCubes.setMatrixAt>[1],
+) {
+  const normalCount = instancedCubes.count;
+  if (i < normalCount) instancedCubes.setMatrixAt(i, matrix);
+  else instancedCubesEm.setMatrixAt(i - normalCount, matrix);
+}
+
+function markInstancesDirty() {
+  instancedCubes.instanceMatrix.needsUpdate = true;
+  instancedCubesEm.instanceMatrix.needsUpdate = true;
+}
 
 export function createInstancedSceneContent(THREE: HybridThree) {
   let offset = 0;
@@ -19,7 +34,7 @@ export function createInstancedSceneContent(THREE: HybridThree) {
     dummy.position.set(r(spread), r(spread), r(spread));
     dummy.rotation.set(r(spread), r(spread), r(spread));
     dummy.updateMatrix();
-    instancedCubes.setMatrixAt(i, dummy.matrix);
+    setInstanceMatrix(i, dummy.matrix);
 
     instanceRotations.set(
       [dummy.rotation.x, dummy.rotation.y, dummy.rotation.z],
@@ -39,8 +54,9 @@ export function createInstancedSceneContent(THREE: HybridThree) {
     offset += 6;
   }
 
-  instancedCubes.instanceMatrix.needsUpdate = true;
+  markInstancesDirty();
   scene.add(instancedCubes);
+  if (instancedCubesEm.count > 0) scene.add(instancedCubesEm);
 }
 
 export function rotateInstanced(rotationStep: number, THREE: HybridThree) {
@@ -61,7 +77,7 @@ export function rotateInstanced(rotationStep: number, THREE: HybridThree) {
       instancePositions[j + 2],
     );
     dummy.updateMatrix();
-    instancedCubes.setMatrixAt(i, dummy.matrix);
+    setInstanceMatrix(i, dummy.matrix);
   }
-  instancedCubes.instanceMatrix.needsUpdate = true;
+  markInstancesDirty();
 }
