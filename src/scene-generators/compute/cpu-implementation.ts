@@ -20,8 +20,8 @@ export function createParticleScene_CPU(THREE: HybridThree) {
 
   const material = new THREE.PointsMaterial({
     color: 0xffffff,
-    size: 0.1,
-    sizeAttenuation: true,
+    size: 1,
+    sizeAttenuation: false,
   });
 
   const points = new THREE.Points(geometry, material);

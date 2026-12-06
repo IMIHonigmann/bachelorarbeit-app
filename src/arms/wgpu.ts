@@ -3,8 +3,23 @@ import * as THREE from "three/webgpu";
 export type Api = "webgl2" | "webgpu";
 
 async function getRenderer(arm: "A" | "B" | "C") {
+  const canvas = document.createElement("canvas");
+  const context =
+    arm === "B"
+      ? (canvas.getContext("webgl2", {
+          antialias: false,
+          alpha: true,
+          depth: true,
+          stencil: false,
+          powerPreference: "high-performance",
+        }) ?? undefined)
+      : undefined;
+
   const renderer = new THREE.WebGPURenderer({
     forceWebGL: arm === "B",
+    powerPreference: "high-performance",
+    canvas,
+    context,
   });
 
   await renderer.init();
@@ -30,7 +45,9 @@ async function getRenderer(arm: "A" | "B" | "C") {
     gpuInfo = gpu;
   }
   if (api === "webgpu") {
-    const adapter = await navigator.gpu.requestAdapter();
+    const adapter = await navigator.gpu.requestAdapter({
+      powerPreference: "high-performance",
+    });
     gpuInfo = adapter?.info.description;
   }
 

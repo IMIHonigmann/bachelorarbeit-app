@@ -57,8 +57,8 @@ export function createParticleScene_TSL({
 
   const material = new THREE.PointsMaterial({
     color: 0xffffff,
-    size: 0.1,
-    sizeAttenuation: true,
+    size: 1,
+    sizeAttenuation: false,
   });
   material.positionNode = positions.toAttribute();
 

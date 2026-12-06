@@ -1,7 +1,9 @@
 import * as THREE from "three";
 
 function getRenderer() {
-  const renderer = new THREE.WebGLRenderer();
+  const renderer = new THREE.WebGLRenderer({
+    powerPreference: "high-performance",
+  });
   renderer.info.autoReset = false;
   const gl = renderer.getContext() as WebGL2RenderingContext;
   const ext = gl.getExtension("WEBGL_debug_renderer_info");

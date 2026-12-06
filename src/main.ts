@@ -121,8 +121,8 @@ const { renderer, api, gpuInfo } = await getRenderer(arm);
 const rendererInitTime = performance.now() - rendererInitStart;
 
 console.log(nParam, renderer);
+renderer.setPixelRatio(1);
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 app.appendChild(renderer.domElement);
 
 const sceneBuildStart = performance.now();
@@ -361,6 +361,5 @@ window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   post?.setSize(window.innerWidth, window.innerHeight);
 });
