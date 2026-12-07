@@ -3,7 +3,7 @@ import type { WebGPURenderer } from "three/webgpu";
 import "./style.css";
 import { mulberry32 } from "./deterministic-random";
 import {
-  createInstancedSceneContent,
+  createMeshSceneContent,
   rotateInstanced,
 } from "./scene-generators/instanced";
 import {
@@ -64,7 +64,8 @@ if (
   mode !== "noninstanced" &&
   mode !== "instanced" &&
   mode !== "compute" &&
-  mode !== "postprocessing"
+  mode !== "postprocessing" &&
+  mode !== "batched"
 ) {
   throw new Error(`Your selected mode ${mode} is not a valid parameter.`);
 }
@@ -168,7 +169,10 @@ switch (mode) {
     createNonInstancedSceneContent(THREE);
     break;
   case "instanced":
-    createInstancedSceneContent(THREE, "instanced");
+    createMeshSceneContent(THREE, "instanced");
+    break;
+  case "batched":
+    createMeshSceneContent(THREE, "batched");
     break;
   case "compute": {
     if (particlesTSL) {
@@ -200,7 +204,7 @@ switch (mode) {
       camera,
       postParams,
     };
-    createInstancedSceneContent(THREE, "postprocessing");
+    createMeshSceneContent(THREE, "postprocessing");
     if (postGL) {
       post = postGL.createPostScene_GL({
         ...common,
@@ -234,8 +238,11 @@ const timer = new THREE.Timer();
 
 const WARMUP = 120;
 const SAMPLES = 600;
-const frameMs = new Float64Array(SAMPLES);
-const cpuMs = new Float64Array(SAMPLES);
+const TOTAL_FRAMES = WARMUP + SAMPLES;
+const frameMs = new Float64Array(TOTAL_FRAMES);
+const cpuMs = new Float64Array(TOTAL_FRAMES);
+const updateMs = new Float64Array(TOTAL_FRAMES);
+const prepareAndSubmitMs = new Float64Array(TOTAL_FRAMES);
 let frame = 0;
 
 function summarize(values: Float64Array) {
@@ -249,19 +256,21 @@ function summarize(values: Float64Array) {
 let firstFrame = 0;
 renderer.setAnimationLoop((time) => {
   const cpuStart = performance.now();
-  // Arm A: info.autoReset is off (see arms/classic.ts), so draw calls of all
-  // passes in this frame add up, like WebGPURenderer counts them.
   if (!("isWebGPURenderer" in renderer)) renderer.info.reset();
   timer.update(time);
   const deltaSeconds = Math.max(0, timer.getDelta());
 
   const rotationStep = 0.01;
 
+  const updateStart = performance.now();
   switch (mode) {
     case "noninstanced":
       rotateNonInstanced(rotationStep);
       break;
     case "instanced":
+      rotateInstanced(rotationStep);
+      break;
+    case "batched":
       rotateInstanced(rotationStep);
       break;
     case "compute":
@@ -282,23 +291,23 @@ renderer.setAnimationLoop((time) => {
   // measuring shenanigans
   const cpuEnd = performance.now();
 
-  if (frame >= WARMUP && frame < WARMUP + SAMPLES) {
-    frameMs[frame - WARMUP] = deltaSeconds * 1000;
-    cpuMs[frame - WARMUP] = cpuEnd - cpuStart;
-  }
+  frameMs[frame] = deltaSeconds * 1000;
+  cpuMs[frame] = cpuEnd - cpuStart;
+  updateMs[frame] = renderStart - updateStart;
+  prepareAndSubmitMs[frame] = cpuEnd - renderStart;
 
   frame++;
 
-  if (frame === WARMUP + SAMPLES) {
-    // Taken right after the last measured render, still inside the same callback,
-    // so the drawing buffer is valid. Doing it mid-run would add the PNG encoding
-    // time to the next frameMs sample.
+  if (frame === TOTAL_FRAMES) {
+    renderer.setAnimationLoop(null);
     const screenshotDataURL = renderer.domElement.toDataURL();
 
     const drawCalls =
       "isWebGPURenderer" in renderer
         ? renderer.info.render.drawCalls
         : renderer.info.render.calls;
+
+    const samples = (values: Float64Array) => values.subarray(WARMUP);
 
     window.__benchResult = {
       startup: {
@@ -322,13 +331,19 @@ renderer.setAnimationLoop((time) => {
       },
       devicePixelRatio: window.devicePixelRatio,
       resolution: { width: window.innerWidth, height: window.innerHeight },
+      warmupFrames: WARMUP,
+      sampleFrames: SAMPLES,
       summary: {
-        frame: summarize(frameMs),
-        cpu: summarize(cpuMs),
+        frame: summarize(samples(frameMs)),
+        cpu: summarize(samples(cpuMs)),
+        update: summarize(samples(updateMs)),
+        render: summarize(samples(prepareAndSubmitMs)),
       },
       frames: {
-        cpuMs: Array.from(cpuMs),
         frameMs: Array.from(frameMs),
+        cpuMs: Array.from(cpuMs),
+        updateMs: Array.from(updateMs),
+        prepareAndSubmitMs: Array.from(prepareAndSubmitMs),
       },
       drawCalls: drawCalls,
       fingerprint: hash,

@@ -11,7 +11,7 @@ import {
   type HybridThree,
 } from "../main";
 
-export type InstancedVariant = "instanced" | "postprocessing";
+export type InstancedVariant = "instanced" | "postprocessing" | "batched";
 
 let instancePositions: Float64Array;
 let instanceRotations: Float64Array;
@@ -38,14 +38,31 @@ function createInstancedMeshes(THREE: HybridThree, variant: InstancedVariant) {
   if (emissiveCount > 0) scene.add(glowing);
 }
 
-export function createInstancedSceneContent(
+function createBatchedMesh(THREE: HybridThree) {
+  const vertexCount = geometry.attributes.position.count;
+  const indexCount = geometry.index?.count ?? vertexCount;
+  const batched = new THREE.BatchedMesh(n, vertexCount, indexCount, material);
+  batched.perObjectFrustumCulled = false;
+  batched.sortObjects = false;
+
+  const geometryId = batched.addGeometry(geometry);
+  for (let i = 0; i < n; i++) batched.addInstance(geometryId);
+
+  setInstanceMatrix = (i, matrix) => batched.setMatrixAt(i, matrix);
+  markInstancesDirty = () => {};
+
+  scene.add(batched);
+}
+
+export function createMeshSceneContent(
   THREE: HybridThree,
   variant: InstancedVariant,
 ) {
   instancePositions = new Float64Array(n * 3);
   instanceRotations = new Float64Array(n * 3);
   dummy = new THREE.Object3D();
-  createInstancedMeshes(THREE, variant);
+  if (variant === "batched") createBatchedMesh(THREE);
+  else createInstancedMeshes(THREE, variant);
 
   let offset = 0;
   const r = randomRange;
