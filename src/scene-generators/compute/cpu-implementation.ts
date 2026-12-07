@@ -1,4 +1,11 @@
-import { n, scene, randomRange, spread, type HybridThree } from "../../main";
+import {
+  n,
+  scene,
+  randomRange,
+  spread,
+  type HybridThree,
+  fingerPrintArray,
+} from "../../main";
 
 let positionAttribute: InstanceType<HybridThree["BufferAttribute"]>;
 let velocities: Float32Array<ArrayBuffer>;
@@ -12,6 +19,11 @@ export function createParticleScene_CPU(THREE: HybridThree) {
     positions[i * 3 + 1] = randomRange(spread);
     positions[i * 3 + 2] = randomRange(spread);
     velocities[i] = 0;
+
+    fingerPrintArray[i * 4 + 0] = positions[i * 3 + 0];
+    fingerPrintArray[i * 4 + 1] = positions[i * 3 + 1];
+    fingerPrintArray[i * 4 + 2] = positions[i * 3 + 2];
+    fingerPrintArray[i * 4 + 3] = velocities[i];
   }
 
   const geometry = new THREE.BufferGeometry();

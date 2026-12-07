@@ -153,24 +153,8 @@ export const emMat = new THREE.MeshStandardMaterial({
 export const spread = Math.cbrt(n) * 2;
 export const meshArray: Mesh[] = new Array();
 
-export const fingerPrintArray = new Float64Array(n * 6);
-export let offset = 0;
-
-// Only the postprocessing scene has glowing cubes (the last 1/8 of the instances).
-// In instanced mode emissiveCount is 0, so the scene is identical to before.
-const emissiveCount = mode === "postprocessing" ? Math.floor(n / 8) : 0;
-export const instancedCubes = new THREE.InstancedMesh(
-  geometry,
-  material,
-  n - emissiveCount,
-);
-export const instancedCubesEm = new THREE.InstancedMesh(
-  geometry,
-  emMat,
-  emissiveCount,
-);
-export const instanceRotations = new Float64Array(n * 3);
-export const instancePositions = new Float64Array(n * 3);
+const fingerPrintArrayLength = n * (mode === "compute" ? 4 : 6);
+export const fingerPrintArray = new Float64Array(fingerPrintArrayLength);
 
 const gravity = -0.01;
 const floorY = -30;
@@ -184,7 +168,7 @@ switch (mode) {
     createNonInstancedSceneContent(THREE);
     break;
   case "instanced":
-    createInstancedSceneContent(THREE);
+    createInstancedSceneContent(THREE, "instanced");
     break;
   case "compute": {
     if (particlesTSL) {
@@ -194,6 +178,7 @@ switch (mode) {
         n,
         spread,
         randomRange,
+        fingerPrintArray,
         gravity,
         floorY,
         bounciness,
@@ -215,7 +200,7 @@ switch (mode) {
       camera,
       postParams,
     };
-    createInstancedSceneContent(THREE);
+    createInstancedSceneContent(THREE, "postprocessing");
     if (postGL) {
       post = postGL.createPostScene_GL({
         ...common,
@@ -277,13 +262,13 @@ renderer.setAnimationLoop((time) => {
       rotateNonInstanced(rotationStep);
       break;
     case "instanced":
-      rotateInstanced(rotationStep, THREE);
+      rotateInstanced(rotationStep);
       break;
     case "compute":
       updateParticles();
       break;
     case "postprocessing":
-      rotateInstanced(rotationStep, THREE);
+      rotateInstanced(rotationStep);
       break;
   }
 

@@ -1,33 +1,53 @@
+import type { Matrix4, Object3D } from "three";
 import {
   randomRange,
   n,
   spread,
-  instancedCubes,
-  instancedCubesEm,
-  instanceRotations,
-  instancePositions,
   fingerPrintArray,
   scene,
+  geometry,
+  material,
+  emMat,
   type HybridThree,
 } from "../main";
 
-function setInstanceMatrix(
-  i: number,
-  matrix: Parameters<typeof instancedCubes.setMatrixAt>[1],
+export type InstancedVariant = "instanced" | "postprocessing";
+
+let instancePositions: Float64Array;
+let instanceRotations: Float64Array;
+let dummy: Object3D;
+let setInstanceMatrix: (i: number, matrix: Matrix4) => void;
+let markInstancesDirty: () => void;
+
+function createInstancedMeshes(THREE: HybridThree, variant: InstancedVariant) {
+  const emissiveCount = variant === "postprocessing" ? Math.floor(n / 8) : 0;
+  const normalCount = n - emissiveCount;
+  const normal = new THREE.InstancedMesh(geometry, material, normalCount);
+  const glowing = new THREE.InstancedMesh(geometry, emMat, emissiveCount);
+
+  setInstanceMatrix = (i, matrix) => {
+    if (i < normalCount) normal.setMatrixAt(i, matrix);
+    else glowing.setMatrixAt(i - normalCount, matrix);
+  };
+  markInstancesDirty = () => {
+    normal.instanceMatrix.needsUpdate = true;
+    glowing.instanceMatrix.needsUpdate = true;
+  };
+
+  scene.add(normal);
+  if (emissiveCount > 0) scene.add(glowing);
+}
+
+export function createInstancedSceneContent(
+  THREE: HybridThree,
+  variant: InstancedVariant,
 ) {
-  const normalCount = instancedCubes.count;
-  if (i < normalCount) instancedCubes.setMatrixAt(i, matrix);
-  else instancedCubesEm.setMatrixAt(i - normalCount, matrix);
-}
+  instancePositions = new Float64Array(n * 3);
+  instanceRotations = new Float64Array(n * 3);
+  dummy = new THREE.Object3D();
+  createInstancedMeshes(THREE, variant);
 
-function markInstancesDirty() {
-  instancedCubes.instanceMatrix.needsUpdate = true;
-  instancedCubesEm.instanceMatrix.needsUpdate = true;
-}
-
-export function createInstancedSceneContent(THREE: HybridThree) {
   let offset = 0;
-  const dummy = new THREE.Object3D();
   const r = randomRange;
 
   for (let i = 0; i < n; i++) {
@@ -55,12 +75,9 @@ export function createInstancedSceneContent(THREE: HybridThree) {
   }
 
   markInstancesDirty();
-  scene.add(instancedCubes);
-  if (instancedCubesEm.count > 0) scene.add(instancedCubesEm);
 }
 
-export function rotateInstanced(rotationStep: number, THREE: HybridThree) {
-  const dummy = new THREE.Object3D();
+export function rotateInstanced(rotationStep: number) {
   for (let i = 0; i < n; i++) {
     const j = i * 3;
     instanceRotations[j] += rotationStep;

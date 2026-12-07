@@ -7,6 +7,7 @@ type ParticleSceneParams = {
   n: number;
   spread: number;
   randomRange: (max: number) => number;
+  fingerPrintArray: Float64Array;
   gravity: number;
   floorY: number;
   bounciness: number;
@@ -18,6 +19,7 @@ export function createParticleScene_TSL({
   n,
   spread,
   randomRange,
+  fingerPrintArray,
   gravity: param_gravity,
   floorY: param_floorY,
   bounciness: param_bounciness,
@@ -27,6 +29,11 @@ export function createParticleScene_TSL({
     startPositions[i * 3 + 0] = randomRange(spread);
     startPositions[i * 3 + 1] = randomRange(spread);
     startPositions[i * 3 + 2] = randomRange(spread);
+
+    fingerPrintArray[i * 4 + 0] = startPositions[i * 3 + 0];
+    fingerPrintArray[i * 4 + 1] = startPositions[i * 3 + 1];
+    fingerPrintArray[i * 4 + 2] = startPositions[i * 3 + 2];
+    fingerPrintArray[i * 4 + 3] = 0;
   }
 
   const positions = instancedArray(startPositions, "vec3");
