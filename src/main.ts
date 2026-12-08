@@ -18,6 +18,7 @@ import type {
   PostParams,
   PostProcessor,
 } from "./scene-generators/postprocessing/types";
+import type { BenchResult, Summary } from "./result";
 
 const navToMain = performance.now();
 
@@ -247,7 +248,9 @@ const updateMs = new Float64Array(TOTAL_FRAMES);
 const prepareAndSubmitMs = new Float64Array(TOTAL_FRAMES);
 let frame = 0;
 
-function summarize(values: Float64Array) {
+const THROTTLED_P50_MS = 900;
+
+function summarize(values: Float64Array): Summary {
   const sorted = values.slice().sort();
   const at = (q: number) => sorted[Math.floor(q * (sorted.length - 1))];
   const mean = sorted.reduce((a, b) => a + b, 0) / sorted.length;
@@ -328,29 +331,48 @@ renderer.setAnimationLoop((time) => {
         ? renderer.info.render.drawCalls
         : renderer.info.render.calls;
 
-    const samples = (values: Float64Array) => values.subarray(WARMUP);
+    const computeCalls =
+      "isWebGPURenderer" in renderer ? renderer.info.compute.frameCalls : null;
 
-    window.__benchResult = {
+    const samples = (values: Float64Array) => values.subarray(WARMUP);
+    const frameSummary = summarize(samples(frameMs));
+
+    const warnings: string[] = [];
+    if (!isRunValid) warnings.push("The window turned hidden during the run.");
+    const throttled = frameSummary.p50 >= THROTTLED_P50_MS;
+    if (throttled) {
+      warnings.push(
+        `Median frame time ${frameSummary.p50.toFixed(0)} ms: the page was probably throttled.`,
+      );
+    }
+    if (!crossOriginIsolated) {
+      warnings.push(
+        "Page is not cross-origin isolated: performance.now() is coarsened to 100 µs.",
+      );
+    }
+
+    const result: BenchResult = {
+      schemaVersion: 2,
+      config: { mode, n, arm, seed },
       startup,
-      config: {
-        mode,
-        n,
-        arm,
-        seed,
-      },
       environment: {
-        api: api,
-        gpuInfo: {
-          description: gpuInfo,
-          userAgent: navigator.userAgent,
+        api,
+        gpuInfo: String(gpuInfo),
+        userAgent: navigator.userAgent,
+        threeRevision: THREE.REVISION,
+        crossOriginIsolated,
+        devicePixelRatio: window.devicePixelRatio,
+        pixelRatio: renderer.getPixelRatio(),
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        canvas: {
+          width: renderer.domElement.width,
+          height: renderer.domElement.height,
         },
       },
-      devicePixelRatio: window.devicePixelRatio,
-      resolution: { width: window.innerWidth, height: window.innerHeight },
       warmupFrames: WARMUP,
       sampleFrames: SAMPLES,
       summary: {
-        frame: summarize(samples(frameMs)),
+        frame: frameSummary,
         cpu: summarize(samples(cpuMs)),
         update: summarize(samples(updateMs)),
         preparationAndSubmission: summarize(samples(prepareAndSubmitMs)),
@@ -361,13 +383,15 @@ renderer.setAnimationLoop((time) => {
         updateMs: Array.from(updateMs),
         prepareAndSubmitMs: Array.from(prepareAndSubmitMs),
       },
-      drawCalls: drawCalls,
+      drawCalls,
+      computeCalls,
       fingerprint: hash,
-      date: Date.now(),
+      date: new Date().toISOString(),
+      valid: isRunValid && !throttled,
+      warnings,
       screenshotDataURL,
-      valid: isRunValid,
-      warnings: [isRunValid ? "" : "The window turned hidden during the run."],
     };
+    window.__benchResult = result;
     console.log("Benchmark results have been written!");
     console.log(window.__benchResult);
   }

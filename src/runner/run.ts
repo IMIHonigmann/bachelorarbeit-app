@@ -106,9 +106,9 @@ try {
           },
         );
 
-        const { screenshotDataURL, ...result } = await page.evaluate(
-          () => window.__benchResult,
-        );
+        const raw = await page.evaluate(() => window.__benchResult);
+        if (!raw) throw new Error("__benchResult disappeared");
+        const { screenshotDataURL, ...result } = raw;
         const successDir = `results/raw/${currentGermanDate}/${currentGermanTime}/SUCCESSFUL`;
         if (typeof screenshotDataURL === "string") {
           const base64 = screenshotDataURL.slice(
