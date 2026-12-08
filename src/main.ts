@@ -74,6 +74,8 @@ if (
 }
 
 const gpuTimingActive = params.get("gpuTiming") === "1";
+// Only recorded, set by the runner ("cold" | "warm").
+const cache = params.get("cache");
 
 const deterministicRandom = mulberry32(seed);
 
@@ -326,6 +328,7 @@ renderer.setAnimationLoop((time) => {
         const now = performance.now();
         startup.firstFrameGpu = now - renderStart;
         startup.timeToFirstFrame = now;
+        window.__firstFrameDone = true;
       }),
     );
   }
@@ -393,7 +396,7 @@ renderer.setAnimationLoop((time) => {
 
       const result: BenchResult = {
         schemaVersion: 2,
-        config: { mode, n, arm, seed, gpuTiming: gpuTimingActive },
+        config: { mode, n, arm, seed, cache, gpuTiming: gpuTimingActive },
         startup,
         environment: {
           api,

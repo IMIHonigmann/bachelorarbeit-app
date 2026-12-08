@@ -8,6 +8,8 @@ export interface BenchResult {
     n: number;
     arm: "A" | "B" | "C";
     seed: number;
+    /** Set by the runner: "cold" = fresh browser profile, "warm" = same page loaded once before. */
+    cache: string | null;
     /** GPU timing runs pace the frame loop to the GPU, their frame times are not comparable. */
     gpuTiming: boolean;
   };
@@ -72,5 +74,7 @@ export interface BenchResult {
 declare global {
   interface Window {
     __benchResult?: BenchResult;
+    /** Set once the first frame is finished on the GPU (used by the runner for warm starts). */
+    __firstFrameDone?: boolean;
   }
 }
