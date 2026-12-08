@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "bench": "bun src/runner/run.ts"
+    "bench": "bun src/runner/run.ts",
+    "analyze": ".venv/bin/python analysis/analyze.py"
   },
   "devDependencies": {
     "@types/bun": "^1.4.4",

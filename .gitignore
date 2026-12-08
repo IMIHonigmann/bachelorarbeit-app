@@ -23,3 +23,10 @@ results/raw/*
 *.njsproj
 *.sln
 *.sw?
+
+# Python
+__pycache__/
+.venv/
+
+# Analysis output (regenerate with bun run analyze)
+results/analysis/
