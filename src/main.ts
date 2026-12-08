@@ -73,6 +73,8 @@ if (
   throw new Error(`Your selected mode ${mode} is not a valid parameter.`);
 }
 
+const gpuTimingActive = params.get("gpuTiming") === "1";
+
 const deterministicRandom = mulberry32(seed);
 
 let isRunValid = !document.hidden;
@@ -121,7 +123,10 @@ export function randomRange(max: number) {
 }
 
 const rendererInitStart = performance.now();
-const { renderer, api, gpuInfo, waitForGpu } = await getRenderer(arm);
+const { renderer, api, gpuInfo, waitForGpu, gpuTimer } = await getRenderer(
+  arm,
+  gpuTimingActive,
+);
 const rendererInitTime = performance.now() - rendererInitStart;
 
 console.log(nParam, renderer);
@@ -246,6 +251,7 @@ const frameMs = new Float64Array(TOTAL_FRAMES);
 const cpuMs = new Float64Array(TOTAL_FRAMES);
 const updateMs = new Float64Array(TOTAL_FRAMES);
 const prepareAndSubmitMs = new Float64Array(TOTAL_FRAMES);
+const gpuMs = new Float64Array(TOTAL_FRAMES).fill(NaN);
 let frame = 0;
 
 const THROTTLED_P50_MS = 900;
@@ -256,6 +262,11 @@ function summarize(values: Float64Array): Summary {
   const mean = sorted.reduce((a, b) => a + b, 0) / sorted.length;
 
   return { mean, p50: at(0.5), p95: at(0.95), p99: at(0.99) };
+}
+
+function summarizeValid(values: Float64Array): Summary | null {
+  const valid = values.filter((v) => !Number.isNaN(v));
+  return valid.length > 0 ? summarize(valid) : null;
 }
 
 const startup = {
@@ -298,19 +309,39 @@ renderer.setAnimationLoop((time) => {
   }
 
   const renderStart = performance.now();
+  gpuTimer?.begin();
   if (post) post.render();
   else renderer.render(scene, camera);
+  gpuTimer?.end();
 
   // measuring shenanigans
   const cpuEnd = performance.now();
 
+  const waits: Promise<void>[] = [];
+
   if (frame === 0) {
     startup.firstFrame = cpuEnd - renderStart;
+    waits.push(
+      waitForGpu().then(() => {
+        const now = performance.now();
+        startup.firstFrameGpu = now - renderStart;
+        startup.timeToFirstFrame = now;
+      }),
+    );
+  }
+
+  if (gpuTimer) {
+    const gpuFrame = frame;
+    waits.push(
+      gpuTimer.resolve().then((ms) => {
+        gpuMs[gpuFrame] = ms ?? NaN;
+      }),
+    );
+  }
+
+  if (waits.length > 0) {
     waitingForGpu = true;
-    void waitForGpu().then(() => {
-      const now = performance.now();
-      startup.firstFrameGpu = now - renderStart;
-      startup.timeToFirstFrame = now;
+    void Promise.all(waits).then(() => {
       waitingForGpu = false;
     });
   }
@@ -334,66 +365,80 @@ renderer.setAnimationLoop((time) => {
     const computeCalls =
       "isWebGPURenderer" in renderer ? renderer.info.compute.frameCalls : null;
 
-    const samples = (values: Float64Array) => values.subarray(WARMUP);
-    const frameSummary = summarize(samples(frameMs));
+    void Promise.all(waits).then(() => {
+      const samples = (values: Float64Array) => values.subarray(WARMUP);
+      const frameSummary = summarize(samples(frameMs));
 
-    const warnings: string[] = [];
-    if (!isRunValid) warnings.push("The window turned hidden during the run.");
-    const throttled = frameSummary.p50 >= THROTTLED_P50_MS;
-    if (throttled) {
-      warnings.push(
-        `Median frame time ${frameSummary.p50.toFixed(0)} ms: the page was probably throttled.`,
-      );
-    }
-    if (!crossOriginIsolated) {
-      warnings.push(
-        "Page is not cross-origin isolated: performance.now() is coarsened to 100 µs.",
-      );
-    }
+      const warnings: string[] = [];
+      if (!isRunValid)
+        warnings.push("The window turned hidden during the run.");
+      const throttled = frameSummary.p50 >= THROTTLED_P50_MS;
+      if (throttled) {
+        warnings.push(
+          `Median frame time ${frameSummary.p50.toFixed(0)} ms: the page was probably throttled.`,
+        );
+      }
+      if (gpuTimingActive) {
+        warnings.push(
+          gpuTimer
+            ? "GPU timing run: the frame loop waits for every GPU result, frame times are not comparable to normal runs."
+            : "GPU timing requested but not available on this backend.",
+        );
+      }
+      if (!crossOriginIsolated) {
+        warnings.push(
+          "Page is not cross-origin isolated: performance.now() is coarsened to 100 µs.",
+        );
+      }
 
-    const result: BenchResult = {
-      schemaVersion: 2,
-      config: { mode, n, arm, seed },
-      startup,
-      environment: {
-        api,
-        gpuInfo: String(gpuInfo),
-        userAgent: navigator.userAgent,
-        threeRevision: THREE.REVISION,
-        crossOriginIsolated,
-        devicePixelRatio: window.devicePixelRatio,
-        pixelRatio: renderer.getPixelRatio(),
-        viewport: { width: window.innerWidth, height: window.innerHeight },
-        canvas: {
-          width: renderer.domElement.width,
-          height: renderer.domElement.height,
+      const result: BenchResult = {
+        schemaVersion: 2,
+        config: { mode, n, arm, seed, gpuTiming: gpuTimingActive },
+        startup,
+        environment: {
+          api,
+          gpuInfo: String(gpuInfo),
+          userAgent: navigator.userAgent,
+          threeRevision: THREE.REVISION,
+          crossOriginIsolated,
+          devicePixelRatio: window.devicePixelRatio,
+          pixelRatio: renderer.getPixelRatio(),
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          canvas: {
+            width: renderer.domElement.width,
+            height: renderer.domElement.height,
+          },
         },
-      },
-      warmupFrames: WARMUP,
-      sampleFrames: SAMPLES,
-      summary: {
-        frame: frameSummary,
-        cpu: summarize(samples(cpuMs)),
-        update: summarize(samples(updateMs)),
-        preparationAndSubmission: summarize(samples(prepareAndSubmitMs)),
-      },
-      frames: {
-        frameMs: Array.from(frameMs),
-        cpuMs: Array.from(cpuMs),
-        updateMs: Array.from(updateMs),
-        prepareAndSubmitMs: Array.from(prepareAndSubmitMs),
-      },
-      drawCalls,
-      computeCalls,
-      fingerprint: hash,
-      date: new Date().toISOString(),
-      valid: isRunValid && !throttled,
-      warnings,
-      screenshotDataURL,
-    };
-    window.__benchResult = result;
-    console.log("Benchmark results have been written!");
-    console.log(window.__benchResult);
+        warmupFrames: WARMUP,
+        sampleFrames: SAMPLES,
+        summary: {
+          frame: frameSummary,
+          cpu: summarize(samples(cpuMs)),
+          update: summarize(samples(updateMs)),
+          preparationAndSubmission: summarize(samples(prepareAndSubmitMs)),
+          gpu: gpuTimer ? summarizeValid(samples(gpuMs)) : null,
+        },
+        frames: {
+          frameMs: Array.from(frameMs),
+          cpuMs: Array.from(cpuMs),
+          updateMs: Array.from(updateMs),
+          prepareAndSubmitMs: Array.from(prepareAndSubmitMs),
+          gpuMs: gpuTimer
+            ? Array.from(gpuMs, (v) => (Number.isNaN(v) ? null : v))
+            : null,
+        },
+        drawCalls,
+        computeCalls,
+        fingerprint: hash,
+        date: new Date().toISOString(),
+        valid: isRunValid && !throttled,
+        warnings,
+        screenshotDataURL,
+      };
+      window.__benchResult = result;
+      console.log("Benchmark results have been written!");
+      console.log(window.__benchResult);
+    });
   }
 });
 

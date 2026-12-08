@@ -1,9 +1,10 @@
 import * as THREE from "three/webgpu";
 import { waitForGlGpu } from "./gl-sync";
+import type { GpuTimer } from "./gpu-timer";
 
 export type Api = "webgl2" | "webgpu";
 
-async function getRenderer(arm: "A" | "B" | "C") {
+async function getRenderer(arm: "A" | "B" | "C", gpuTimingActive: boolean) {
   const canvas = document.createElement("canvas");
   const context =
     arm === "B"
@@ -21,6 +22,8 @@ async function getRenderer(arm: "A" | "B" | "C") {
     powerPreference: "high-performance",
     canvas,
     context,
+    // Timestamp queries cost time themselves, so only in gpuTiming runs.
+    trackTimestamp: gpuTimingActive,
   });
 
   await renderer.init();
@@ -61,7 +64,28 @@ async function getRenderer(arm: "A" | "B" | "C") {
     }
   };
 
-  return { renderer, api, gpuInfo, waitForGpu };
+  // three.js wraps every render/compute pass in timestamp queries itself
+  // (WebGPU: timestamp-query, WebGL backend: EXT_disjoint_timer_query_webgl2).
+  // resolveTimestampsAsync returns the sum of all queries since the last call,
+  // so resolving after every frame gives that frame's GPU time.
+  const gpuTimer: GpuTimer | null = gpuTimingActive
+    ? {
+        begin() {},
+        end() {},
+        async resolve() {
+          const render = await renderer.resolveTimestampsAsync(
+            THREE.TimestampQuery.RENDER,
+          );
+          const compute = await renderer.resolveTimestampsAsync(
+            THREE.TimestampQuery.COMPUTE,
+          );
+          if (render === undefined && compute === undefined) return null;
+          return (render ?? 0) + (compute ?? 0);
+        },
+      }
+    : null;
+
+  return { renderer, api, gpuInfo, waitForGpu, gpuTimer };
 }
 
 export { getRenderer, THREE };

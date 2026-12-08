@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { waitForGlGpu } from "./gl-sync";
+import { createGlGpuTimer } from "./gpu-timer";
 
-function getRenderer() {
+function getRenderer(_arm: "A" | "B" | "C", gpuTimingActive: boolean) {
   const renderer = new THREE.WebGLRenderer({
     powerPreference: "high-performance",
   });
@@ -12,7 +13,15 @@ function getRenderer() {
 
   const waitForGpu = async () => waitForGlGpu(gl);
 
-  return { renderer, api: "webgl2" as const, gpuInfo: gpu, waitForGpu };
+  const gpuTimer = gpuTimingActive ? createGlGpuTimer(gl) : null;
+
+  return {
+    renderer,
+    api: "webgl2" as const,
+    gpuInfo: gpu,
+    waitForGpu,
+    gpuTimer,
+  };
 }
 
 export { getRenderer, THREE };

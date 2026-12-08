@@ -8,6 +8,8 @@ export interface BenchResult {
     n: number;
     arm: "A" | "B" | "C";
     seed: number;
+    /** GPU timing runs pace the frame loop to the GPU, their frame times are not comparable. */
+    gpuTiming: boolean;
   };
   /** All values in ms. timeToFirstFrame counts from navigation start. */
   startup: {
@@ -43,6 +45,8 @@ export interface BenchResult {
     cpu: Summary;
     update: Summary;
     preparationAndSubmission: Summary;
+    /** GPU time per frame, only in gpuTiming runs. */
+    gpu: Summary | null;
   };
   /** Per frame in ms, warm-up included (index < warmupFrames is warm-up). */
   frames: {
@@ -50,6 +54,8 @@ export interface BenchResult {
     cpuMs: number[];
     updateMs: number[];
     prepareAndSubmitMs: number[];
+    /** Only in gpuTiming runs; null entries are frames without a valid GPU time. */
+    gpuMs: (number | null)[] | null;
   };
   /** Draw calls of the last frame, all passes added up. */
   drawCalls: number;
