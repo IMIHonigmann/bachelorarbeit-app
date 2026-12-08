@@ -15,6 +15,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
+from matplotlib.ticker import FuncFormatter, NullLocator  # noqa: E402
 
 from load import ARM_LABELS, ARMS, MODE_LABELS, MODES  # noqa: E402
 from stats import summarize_configs  # noqa: E402
@@ -50,6 +51,31 @@ plt.rcParams.update(
         "axes.facecolor": "white",
     }
 )
+
+
+def _format_n(value: float) -> str:
+    if value >= 1_000_000:
+        return f"{value / 1_000_000:.2g}M"
+    if value >= 1000:
+        k = value / 1000
+        # 2500 -> 2.5k, but powers of two like 16384 -> 16k
+        return f"{k:g}k" if k * 10 == int(k * 10) else f"{int(k)}k"
+    return f"{value:g}"
+
+
+def _plain_log_axes(ax, x_values=None):
+    """Log axes with plain numbers instead of 4×10⁻¹, ticks only at the measured n."""
+    plain = FuncFormatter(lambda v, _: f"{v:g}")
+    ax.yaxis.set_major_formatter(plain)
+    # Label the minor ticks 2, 3 and 5 of each decade, so short ranges still get numbers.
+    def minor(v, _):
+        mantissa = round(v / 10 ** np.floor(np.log10(v))) if v > 0 else 0
+        return f"{v:g}" if mantissa in (2, 3, 5) else ""
+
+    ax.yaxis.set_minor_formatter(FuncFormatter(minor))
+    if x_values is not None:
+        ax.xaxis.set_minor_locator(NullLocator())
+        ax.set_xticks(sorted(set(x_values)), [_format_n(v) for v in sorted(set(x_values))])
 
 
 def _save(fig, out_dir: Path, name: str):
@@ -95,6 +121,7 @@ def scaling(runs: pd.DataFrame, metric: str, ylabel: str, out_dir: Path, name: s
             )
         ax.set_xscale("log")
         ax.set_yscale("log")
+        _plain_log_axes(ax, data["n"])
         ax.set_title(MODE_LABELS.get(mode, mode))
         ax.set_xlabel("n (Objekte/Partikel)")
     axes[0][0].set_ylabel(ylabel)
@@ -172,6 +199,7 @@ def warmup_trace(runs: pd.DataFrame, traces: dict[str, np.ndarray], warmup_frame
             )
         ax.axvline(warmup_frames, color=INK_SECONDARY, linestyle="--", linewidth=0.8)
         ax.set_yscale("log")
+        _plain_log_axes(ax)
         ax.set_title(MODE_LABELS.get(mode, mode))
         ax.set_xlabel("Frame")
     axes[0][0].set_ylabel("Frame-Zeit / Median der Messframes")
