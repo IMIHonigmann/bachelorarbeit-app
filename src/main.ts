@@ -19,6 +19,8 @@ import type {
   PostProcessor,
 } from "./scene-generators/postprocessing/types";
 
+const navToMain = performance.now();
+
 const params = new URLSearchParams(window.location.search);
 const nParam = params.get("n") ?? 1000;
 export const n = Number(nParam);
@@ -118,7 +120,7 @@ export function randomRange(max: number) {
 }
 
 const rendererInitStart = performance.now();
-const { renderer, api, gpuInfo } = await getRenderer(arm);
+const { renderer, api, gpuInfo, waitForGpu } = await getRenderer(arm);
 const rendererInitTime = performance.now() - rendererInitStart;
 
 console.log(nParam, renderer);
@@ -253,8 +255,19 @@ function summarize(values: Float64Array) {
   return { mean, p50: at(0.5), p95: at(0.95), p99: at(0.99) };
 }
 
-let firstFrame = 0;
+const startup = {
+  navToMain,
+  moduleLoad,
+  rendererInitTime,
+  sceneBuildTime,
+  firstFrame: 0,
+  firstFrameGpu: 0,
+  timeToFirstFrame: 0,
+};
+let waitingForGpu = false;
+
 renderer.setAnimationLoop((time) => {
+  if (waitingForGpu) return;
   const cpuStart = performance.now();
   if (!("isWebGPURenderer" in renderer)) renderer.info.reset();
   timer.update(time);
@@ -284,12 +297,20 @@ renderer.setAnimationLoop((time) => {
   const renderStart = performance.now();
   if (post) post.render();
   else renderer.render(scene, camera);
-  if (frame === 0) {
-    firstFrame = performance.now() - renderStart;
-  }
 
   // measuring shenanigans
   const cpuEnd = performance.now();
+
+  if (frame === 0) {
+    startup.firstFrame = cpuEnd - renderStart;
+    waitingForGpu = true;
+    void waitForGpu().then(() => {
+      const now = performance.now();
+      startup.firstFrameGpu = now - renderStart;
+      startup.timeToFirstFrame = now;
+      waitingForGpu = false;
+    });
+  }
 
   frameMs[frame] = deltaSeconds * 1000;
   cpuMs[frame] = cpuEnd - cpuStart;
@@ -310,12 +331,7 @@ renderer.setAnimationLoop((time) => {
     const samples = (values: Float64Array) => values.subarray(WARMUP);
 
     window.__benchResult = {
-      startup: {
-        moduleLoad,
-        sceneBuildTime,
-        rendererInitTime,
-        firstFrame,
-      },
+      startup,
       config: {
         mode,
         n,
@@ -337,7 +353,7 @@ renderer.setAnimationLoop((time) => {
         frame: summarize(samples(frameMs)),
         cpu: summarize(samples(cpuMs)),
         update: summarize(samples(updateMs)),
-        render: summarize(samples(prepareAndSubmitMs)),
+        preparationAndSubmission: summarize(samples(prepareAndSubmitMs)),
       },
       frames: {
         frameMs: Array.from(frameMs),

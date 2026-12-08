@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import { waitForGlGpu } from "./gl-sync";
 
 export type Api = "webgl2" | "webgpu";
 
@@ -51,7 +52,16 @@ async function getRenderer(arm: "A" | "B" | "C") {
     gpuInfo = adapter?.info.description;
   }
 
-  return { renderer, api, gpuInfo };
+  const waitForGpu = async () => {
+    if (api === "webgpu") {
+      const { device } = renderer.backend as unknown as { device: GPUDevice };
+      await device.queue.onSubmittedWorkDone();
+    } else {
+      waitForGlGpu(renderer.getContext() as WebGL2RenderingContext);
+    }
+  };
+
+  return { renderer, api, gpuInfo, waitForGpu };
 }
 
 export { getRenderer, THREE };
