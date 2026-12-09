@@ -45,13 +45,17 @@ export function moveParticles(
   floorY: number,
   bounciness: number,
 ) {
+  const gravity_32 = Math.fround(gravity);
+  const floorY_32 = Math.fround(floorY);
+  const bounciness_32 = Math.fround(bounciness);
+
   const positions = positionAttribute.array;
   for (let i = 0; i < n; i++) {
-    velocities[i] += gravity;
+    velocities[i] += gravity_32;
     positions[i * 3 + 1] += velocities[i];
-    if (positions[i * 3 + 1] < floorY) {
-      positions[i * 3 + 1] = floorY;
-      velocities[i] = -velocities[i] * bounciness;
+    if (positions[i * 3 + 1] < floorY_32) {
+      positions[i * 3 + 1] = floorY_32;
+      velocities[i] = -velocities[i] * bounciness_32;
     }
   }
   positionAttribute.needsUpdate = true;
