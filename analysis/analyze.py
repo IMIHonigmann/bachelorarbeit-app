@@ -117,7 +117,7 @@ def main():
     dataset = load(args.sessions)
     all_runs = dataset.runs
     if all_runs.empty:
-        print("Keine Ergebnisse (schemaVersion 2) gefunden in:", ", ".join(args.sessions))
+        print("Keine Ergebnisse (schemaVersion 2 oder 3) gefunden in:", ", ".join(args.sessions))
         return
     runs = usable(all_runs, args.include_invalid)
     all_runs.to_csv(out_dir / "runs.csv", index=False)
@@ -166,6 +166,33 @@ def main():
     startup = normal.groupby(["mode", "cache", "arm"], observed=True)[startup_cols].median().reset_index()
     startup.to_csv(out_dir / "startup_components_median.csv", index=False)
     report += ["## Startzeit-Komponenten (Median über Runs, ms)", "", markdown_table(startup)]
+
+    mem_cols = [c for c in runs.columns if c.startswith("mem_")]
+    if mem_cols:
+        memory = normal.groupby(["mode", "n", "arm"], observed=True)[mem_cols].median().reset_index()
+        memory = memory.dropna(axis=1, how="all")
+        memory.to_csv(out_dir / "memory_median.csv", index=False)
+        # The report shows the main columns only, all mem_three_* columns stay in the CSV.
+        shown = [
+            "mem_gpu_process_vram_mib",
+            "mem_gpu_process_pss_mib",
+            "mem_largest_renderer_pss_mib",
+            "mem_all_processes_pss_mib",
+            "mem_js_heap_mib",
+            "mem_three_total",
+        ]
+        shown = ["mode", "n", "arm", *[c for c in shown if c in memory]]
+        report += [
+            "## Speicher nach dem letzten Frame (Median über Runs, MiB)",
+            "",
+            "`mem_gpu_process_*`: GPU-Prozess von Chromium (VRAM laut nvidia-smi, Arbeitsspeicher als PSS). "
+            "`mem_largest_renderer_pss_mib`: größter Renderer-Prozess, vermutlich der Tab. "
+            "`mem_js_heap_mib`: `measureUserAgentSpecificMemory()`, nur JS-Heap und DOM. "
+            "`mem_three_total`: Byte-Schätzung von three.js (`renderer.info.memory.total`), nur B/C. "
+            "Alle Spalten in `memory_median.csv`.",
+            "",
+            markdown_table(memory[shown]),
+        ]
 
     shots = screenshots.compare(runs, out_dir)
     shots.to_csv(out_dir / "screenshots.csv", index=False)

@@ -73,6 +73,32 @@ def _array(values) -> np.ndarray:
     return np.array([np.nan if v is None else v for v in values], dtype=float)
 
 
+def _memory_columns(data: dict) -> dict[str, float | None]:
+    """Memory after the last frame (schemaVersion 3), all in MiB."""
+    row: dict[str, float | None] = {}
+    memory = data.get("memory") or {}
+    # renderer.info.memory: A only counts objects, B/C also estimate bytes.
+    for key, value in (memory.get("renderer") or {}).items():
+        row[f"mem_three_{key}"] = value / 2**20 if key.endswith("Size") or key == "total" else value
+    if memory.get("userAgentBytes") is not None:
+        row["mem_js_heap_mib"] = memory["userAgentBytes"] / 2**20
+
+    processes = data.get("processMemory") or []
+    gpu = [p for p in processes if p["type"] == "GPU"]
+    renderers = [p["pssMiB"] for p in processes if p["type"] == "renderer" and p["pssMiB"] is not None]
+    if gpu:
+        row["mem_gpu_process_vram_mib"] = gpu[0]["vramMiB"]
+        row["mem_gpu_process_pss_mib"] = gpu[0]["pssMiB"]
+    if renderers:
+        # Which renderer process belongs to the tab is not known; the tab is
+        # assumed to be the largest one (check: it grows with n).
+        row["mem_largest_renderer_pss_mib"] = max(renderers)
+    pss = [p["pssMiB"] for p in processes if p["pssMiB"] is not None]
+    if pss:
+        row["mem_all_processes_pss_mib"] = sum(pss)
+    return row
+
+
 def load(paths: list[str | Path]) -> Dataset:
     rows = []
     traces: dict[str, np.ndarray] = {}
@@ -80,7 +106,8 @@ def load(paths: list[str | Path]) -> Dataset:
 
     for file in find_result_files(paths):
         data = json.loads(file.read_text())
-        if data.get("schemaVersion") != 2:
+        # 3 = 2 plus memory snapshot; older files are skipped.
+        if data.get("schemaVersion") not in (2, 3):
             skipped += 1
             continue
 
@@ -125,6 +152,7 @@ def load(paths: list[str | Path]) -> Dataset:
             row.update(_stats(_array(frames["gpuMs"][warmup_frames:]), "gpu"))
         for key in STARTUP_FIELDS:
             row[f"startup_{key}"] = data["startup"].get(key)
+        row.update(_memory_columns(data))
 
         rows.append(row)
         traces[run_id] = _array(frames["frameMs"])
