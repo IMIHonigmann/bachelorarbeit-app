@@ -8,7 +8,8 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "bench": "bun src/runner/run.ts",
-    "analyze": ".venv/bin/python analysis/analyze.py"
+    "analyze": ".venv/bin/python analysis/analyze.py",
+    "model": "bun scripts/generate-house-glb.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.4.4",

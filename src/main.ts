@@ -69,7 +69,8 @@ if (
   mode !== "instanced" &&
   mode !== "compute" &&
   mode !== "postprocessing" &&
-  mode !== "batched"
+  mode !== "batched" &&
+  mode !== "gltf"
 ) {
   throw new Error(`Your selected mode ${mode} is not a valid parameter.`);
 }
@@ -111,6 +112,8 @@ const postWGPU =
   mode === "postprocessing" && arm !== "A"
     ? await import("./scene-generators/postprocessing/wgpu")
     : null;
+const mixedScene =
+  mode === "gltf" ? await import("./scene-generators/mixed") : null;
 const moduleLoad = performance.now() - moduleStart;
 
 export type HybridThree = typeof THREE;
@@ -174,6 +177,7 @@ const bounciness = 0.9;
 
 let post: PostProcessor | null = null;
 let updateParticles: () => void = () => {};
+let updateMixed: (rotationStep: number) => void = () => {};
 
 switch (mode) {
   case "noninstanced":
@@ -229,6 +233,18 @@ switch (mode) {
     }
     break;
   }
+  case "gltf": {
+    updateMixed = await mixedScene!.createMixedScene({
+      THREE,
+      renderer,
+      scene,
+      camera,
+      n,
+      randomRange,
+      fingerPrintArray,
+    });
+    break;
+  }
 }
 
 const sceneBuildTime = performance.now() - sceneBuildStart;
@@ -236,14 +252,17 @@ const sceneBuildTime = performance.now() - sceneBuildStart;
 const hashBuffer = await crypto.subtle.digest("SHA-256", fingerPrintArray);
 const hash = new Uint8Array(hashBuffer).toHex();
 
-camera.position.z = spread * 3.5;
+// The mixed scene brings its own camera position and lights.
+if (mode !== "gltf") {
+  camera.position.z = spread * 3.5;
 
-const ambientLight = new THREE.AmbientLight(0xffffff, 1.2);
-scene.add(ambientLight);
+  const ambientLight = new THREE.AmbientLight(0xffffff, 1.2);
+  scene.add(ambientLight);
 
-const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
-directionalLight.position.set(3, 3, 5);
-scene.add(directionalLight);
+  const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+  directionalLight.position.set(3, 3, 5);
+  scene.add(directionalLight);
+}
 
 const timer = new THREE.Timer();
 
@@ -308,6 +327,9 @@ renderer.setAnimationLoop((time) => {
       break;
     case "postprocessing":
       rotateInstanced(rotationStep);
+      break;
+    case "gltf":
+      updateMixed(rotationStep);
       break;
   }
 

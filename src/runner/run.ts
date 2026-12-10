@@ -20,6 +20,7 @@ const ALL_MODES = [
   "batched",
   "compute",
   "postprocessing",
+  "gltf",
 ] as const;
 const ALL_ARMS = ["A", "B", "C"] as const;
 type Mode = (typeof ALL_MODES)[number];
@@ -34,6 +35,8 @@ const N_VALUES: Record<Mode, number[]> = {
   // Powers of two (16k ... 1M) map cleanly onto compute workgroups.
   compute: [16_384, 65_536, 262_144, 1_048_576],
   postprocessing: [1000, 10_000],
+  // S5 mixed scene: n houses with 6 meshes each, shadow pass + main pass.
+  gltf: [10, 50, 100, 250, 500],
 };
 
 // Rough worst-case CPU+GPU cost per object and frame (ms), measured in smoke
@@ -44,6 +47,7 @@ const COST_PER_OBJECT_MS: Record<Mode, number> = {
   batched: 0.005,
   compute: 0.00002,
   postprocessing: 0.001,
+  gltf: 0.02,
 };
 const FRAMES_PER_RUN = 720;
 

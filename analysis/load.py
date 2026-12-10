@@ -20,13 +20,14 @@ ARM_LABELS = {
     "B": "B: WebGPURenderer (WebGL2)",
     "C": "C: WebGPURenderer (WebGPU)",
 }
-MODES = ["noninstanced", "batched", "instanced", "compute", "postprocessing"]
+MODES = ["noninstanced", "batched", "instanced", "compute", "postprocessing", "gltf"]
 MODE_LABELS = {
     "noninstanced": "S1 Einzel-Meshes",
     "batched": "S2 BatchedMesh",
     "instanced": "S2 InstancedMesh",
     "compute": "S3 Partikel/Compute",
     "postprocessing": "S4 Post-Processing",
+    "gltf": "S5 Mischszene (glTF + Schatten)",
 }
 STARTUP_FIELDS = [
     "navToMain",
