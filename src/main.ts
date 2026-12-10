@@ -19,6 +19,7 @@ import type {
   PostProcessor,
 } from "./scene-generators/postprocessing/types";
 import type { BenchResult, Summary } from "./result";
+import { takeMemorySnapshot } from "./memory";
 
 const navToMain = performance.now();
 
@@ -368,7 +369,9 @@ renderer.setAnimationLoop((time) => {
     const computeCalls =
       "isWebGPURenderer" in renderer ? renderer.info.compute.frameCalls : null;
 
-    void Promise.all(waits).then(() => {
+    void Promise.all(waits).then(async () => {
+      const memory = await takeMemorySnapshot(renderer.info.memory);
+
       const samples = (values: Float64Array) => values.subarray(WARMUP);
       const frameSummary = summarize(samples(frameMs));
 
@@ -395,7 +398,7 @@ renderer.setAnimationLoop((time) => {
       }
 
       const result: BenchResult = {
-        schemaVersion: 2,
+        schemaVersion: 3,
         config: { mode, n, arm, seed, cache, gpuTiming: gpuTimingActive },
         startup,
         environment: {
@@ -433,6 +436,7 @@ renderer.setAnimationLoop((time) => {
         drawCalls,
         computeCalls,
         fingerprint: hash,
+        memory,
         date: new Date().toISOString(),
         valid: isRunValid && !throttled,
         warnings,

@@ -3,6 +3,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { build, preview, type PreviewServer } from "vite";
 import { shuffle } from "../helpers/shuffle";
 import { collectEnvironment, readChromeGpuReport } from "./environment";
+import { readProcessMemory } from "./process-memory";
 
 // ---------------------------------------------------------------------------
 // Usage (bun run bench -- --help):
@@ -55,6 +56,7 @@ const BROWSER_ARGS = [
   "--disable-frame-rate-limit",
   "--disable-component-extensions-with-background-pages",
   "--disable-extensions",
+  "--enable-blink-features=ForceEagerMeasureMemory",
 ];
 // The fresh browser profile starts Chromium's shader cache empty, but the GPU
 // driver keeps its own cache on disk. Disabled so "cold" really is cold and
@@ -314,6 +316,7 @@ try {
       const raw = await page.evaluate(() => window.__benchResult);
       if (!raw) throw new Error("__benchResult disappeared");
       const { screenshotDataURL, ...result } = raw;
+      const processMemory = await readProcessMemory(browser);
 
       const dir = `${sessionDir}/SUCCESSFUL`;
       if (screenshotDataURL) {
@@ -324,7 +327,11 @@ try {
       }
       await Bun.write(
         `${dir}/${base}.json`,
-        JSON.stringify({ ...result, run: { ...combo, order: i } }, null, 2),
+        JSON.stringify(
+          { ...result, processMemory, run: { ...combo, order: i } },
+          null,
+          2,
+        ),
       );
       succeeded++;
       const seconds = ((performance.now() - started) / 1000).toFixed(1);

@@ -1,8 +1,10 @@
+import type { MemorySnapshot } from "./memory";
+
 export type Summary = { mean: number; p50: number; p95: number; p99: number };
 
 /** What one benchmark run writes to window.__benchResult (read by the runner). */
 export interface BenchResult {
-  schemaVersion: 2;
+  schemaVersion: 3;
   config: {
     mode: string;
     n: number;
@@ -64,6 +66,8 @@ export interface BenchResult {
   /** Compute calls of the last frame, null in arm A (WebGLRenderer has none). */
   computeCalls: number | null;
   fingerprint: string;
+  /** Taken after the last frame (see memory.ts). */
+  memory: MemorySnapshot;
   /** ISO 8601 */
   date: string;
   valid: boolean;
